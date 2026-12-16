@@ -2,147 +2,26 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Dùng cá nhân: để dò tên app AI Maps trên Android 11+. Nếu đã điền TARGET_PACKAGE thì bỏ được. -->
+    <!-- Dùng cá nhân: để đọc icon từ app AI Maps và dò tên app -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
         android:label="Nav Relay"
-        android:icon="@drawable/ic_nav_reroute"
+        android:icon="@drawable/ic_nav_straight"
         android:theme="@style/Theme.AppCompat.DayNight">
 
         <activity
             android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".IconsActivity"
             android:exported="false" />
-
-        <activity-alias
-            android:name=".alias.Reroute"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_reroute"
-            android:label="Nav Relay"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.Right"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_right"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.Left"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_left"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.SlightRight"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_slight_right"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.SlightLeft"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_slight_left"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.ForkRight"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_fork_right"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.ForkLeft"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_fork_left"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.Straight"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_straight"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.Roundabout"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_roundabout"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".alias.UTurn"
-            android:targetActivity=".MainActivity"
-            android:icon="@drawable/ic_nav_uturn"
-            android:label="Nav Relay"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
 
         <service
             android:name=".NavRelayService"

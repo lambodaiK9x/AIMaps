@@ -11,8 +11,18 @@ android {
         applicationId = "com.example.navrelay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 6
+        versionName = "6.0"
+    }
+
+    // Khóa debug cố định (nằm trong repo) để các lần cập nhật sau cài đè được lên bản cũ
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     compileOptions {

@@ -1,179 +1,228 @@
 package com.example.navrelay
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.ComponentName
-import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import androidx.core.app.NotificationCompat
-import androidx.core.graphics.drawable.IconCompat
 
-/** Đăng thông báo "sạch" (không ongoing) để Honor Health chuyển sang band. */
-object RelayNotifier {
-    const val CHANNEL_ID = "nav_relay"
-    const val RELAY_ID = 1001
-
-    fun post(ctx: Context, title: String, text: String, icon: Icon? = null) {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Chỉ đường", NotificationManager.IMPORTANCE_HIGH)
-        )
-        val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setOnlyAlertOnce(false)
-            .setAutoCancel(true)
-
-        // Chép luôn small icon (mũi tên) của AI Maps sang thông báo của mình
-        if (icon != null) {
-            try {
-                b.setSmallIcon(IconCompat.createFromIcon(ctx, icon)!!)
-            } catch (e: Exception) {
-                Log.w("NavRelay", "Không dùng được small icon của AI Maps: $e")
-            }
-        }
-        nm.notify(RELAY_ID, b.build())
-    }
-
-    fun clear(ctx: Context) {
-        ctx.getSystemService(NotificationManager::class.java).cancel(RELAY_ID)
-    }
-}
-
-/** Đổi icon app bằng cách bật đúng 1 activity-alias, tắt các alias còn lại. */
-object IconSwitcher {
-    val ALIASES = listOf(
-        "Reroute", "Right", "Left", "SlightRight", "SlightLeft",
-        "ForkRight", "ForkLeft", "Straight", "Roundabout", "UTurn"
-    )
-
-    fun switchTo(ctx: Context, name: String) {
-        val pm = ctx.packageManager
-        val target = ComponentName(ctx, "com.example.navrelay.alias.$name")
-        // Bật alias mới TRƯỚC, rồi mới tắt các alias khác (luôn có ít nhất 1 alias bật)
-        pm.setComponentEnabledSetting(
-            target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP
-        )
-        for (a in ALIASES) {
-            if (a == name) continue
-            pm.setComponentEnabledSetting(
-                ComponentName(ctx, "com.example.navrelay.alias.$a"),
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP
-            )
-        }
-    }
-}
-
+/**
+ * Callback của NotificationListenerService chạy trên main thread nên trạng thái bên dưới không cần khóa.
+ */
 class NavRelayService : NotificationListenerService() {
+
+    private class Payload(
+        val title: String, val body: String, val icon: Icon?, var alert: Boolean,
+        val info: String, val t0: Long
+    )
 
     companion object {
         // Điền package thật của AI Maps (xem Logcat, tag "NavRelay"). Để trống thì dò theo tên app.
         const val TARGET_PACKAGE = ""
         const val TARGET_LABEL = "AI Maps"
 
-        // Chỉ relay khi vượt các mốc khoảng cách này (mét), tránh band rung liên tục.
-        private val STEPS = intArrayOf(1000, 500, 200, 100, 50)
+        // AI Maps đôi khi gỡ rồi đăng lại thông báo: chờ chừng này ms mới coi là dẫn đường đã kết thúc
+        private const val END_DELAY_MS = 3000L
 
-        // Chờ một chút sau khi đổi icon rồi mới đăng thông báo, để Honor Health kịp đọc icon mới.
-        private const val ICON_DELAY_MS = 600L
+        private val DIST_RE = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m)\b""", RegexOption.IGNORE_CASE)
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var lastAlias = ""
+    private val targetCache = HashMap<String, Boolean>()
+    private val iconIdCache = HashMap<String, String>()
+
+    // Trạng thái đọc từ AI Maps
+    private var lastIconId = ""
     private var lastStreet = ""
+    private var lastFingerprint = ""
     private var lastBucket = -1
+    private var lastSentMeters = Int.MAX_VALUE
+
+    // Trạng thái gửi (chỉ dùng cho chế độ gộp theo giãn cách)
+    private var lastSendAt = 0L
+    private var pending: Payload? = null
+
+    private val flushRunnable = Runnable { pending?.let { doSend(it) } }
+    private val endRunnable = Runnable { endNavigation() }
+
+    override fun onListenerConnected() {
+        // Vừa kết nối lại (sau khi bị hệ thống tắt/bật): xử lý ngay thông báo AI Maps đang có
+        try {
+            activeNotifications?.forEach { onNotificationPosted(it) }
+        } catch (e: Exception) {
+            Log.w("NavRelay", "Đọc thông báo đang có lỗi: $e")
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        try {
+            requestRebind(ComponentName(this, NavRelayService::class.java))
+        } catch (e: Exception) {
+        }
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val pkg = sbn.packageName
-        if (pkg == packageName) return
+        if (!isTarget(sbn.packageName) || !Config.enabled(this)) return
+        handler.removeCallbacks(endRunnable)
+        val t0 = SystemClock.elapsedRealtime()
+        val lag = System.currentTimeMillis() - sbn.postTime
 
-        val extras = sbn.notification.extras
+        val n = sbn.notification
+        val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+        if (title.isBlank()) return
 
-        if (TARGET_PACKAGE.isEmpty()) Log.d("NavRelay", "pkg=$pkg title=$title text=$text")
-        if (!isTarget(pkg) || title.isBlank()) return
-
-        val (arrow, alias) = maneuverFor(title)
-        val meters = parseMeters(title)
-        val bucket = if (meters == null) -1 else STEPS.count { meters <= it }
-
-        // Dòng phụ đôi khi là "Camera AI · 80 m": bỏ qua khi so sánh để khỏi relay lặp
-        val street = if (text.startsWith("Camera", ignoreCase = true)) lastStreet else text
-
-        if (alias == lastAlias && street == lastStreet && bucket == lastBucket) return
-        val aliasChanged = alias != lastAlias
-        lastAlias = alias
-        lastStreet = street
-        lastBucket = bucket
-
-        val icon = sbn.notification.smallIcon
-        val relay = { RelayNotifier.post(this, "$arrow $title", text, icon) }
-
-        if (aliasChanged) {
-            try {
-                IconSwitcher.switchTo(this, alias)
-            } catch (e: Exception) {
-                Log.w("NavRelay", "Không đổi được icon app: $e")
-            }
-            handler.postDelayed(relay, ICON_DELAY_MS)
-        } else {
-            relay()
+        val mode = Config.mode(this)
+        val m = DIST_RE.find(title)
+        val distText = m?.value.orEmpty()
+        val meters: Int? = m?.let {
+            val v = it.groupValues[1].replace(',', '.').toDouble()
+            if (it.groupValues[2].equals("km", ignoreCase = true)) (v * 1000).toInt() else v.toInt()
         }
+
+        // Nhận diện icon chỉ dẫn (học icon mới nếu chưa có)
+        val guessGlyph = Maneuver.glyphFor(title)
+        val guessName = Maneuver.nameFor(title)
+        val entry = resolveIcon(n.smallIcon, title, guessName, guessGlyph)
+        if (entry != null && !entry.enabled) {
+            EventLog.add("TẮT   ${title} (icon '${entry.name}' đang tắt)")
+            return
+        }
+        val iconId = entry?.id ?: "none:$guessGlyph"
+        val glyph = entry?.glyph ?: guessGlyph
+        val name = entry?.name ?: guessName
+
+        // Dòng phụ đôi khi là "Camera AI · 80 m": bỏ qua, giữ tên đường trước đó
+        val first = text.substringBefore(" · ").trim()
+        val street = if (first.startsWith("Camera", ignoreCase = true)) lastStreet else first
+
+        val newManeuver = iconId != lastIconId || street != lastStreet
+        val fingerprint = "$iconId|$title|$text|$sub"
+        val changed = fingerprint != lastFingerprint
+        lastFingerprint = fingerprint
+
+        val bucket = if (mode == Config.MODE_MILESTONE && meters != null) {
+            val marks = Config.milestones(this)
+            marks.count { meters <= it }
+        } else -1
+
+        val reason: String? = when {
+            newManeuver -> "chỉ dẫn mới"
+            mode == Config.MODE_MILESTONE -> if (bucket > lastBucket) "qua mốc" else null
+            mode == Config.MODE_STEP ->
+                if (meters != null && lastSentMeters - meters >= Config.step(this)) "đủ bước" else null
+            else -> if (changed) "đổi nội dung" else null
+        }
+        if (newManeuver) {
+            lastIconId = iconId
+            lastStreet = street
+        }
+        if (reason == null) {
+            EventLog.add("BỎ    $title (chưa tới mốc/bước hoặc không đổi)")
+            return
+        }
+        lastBucket = bucket
+        lastSentMeters = meters ?: Int.MAX_VALUE
+
+        val outTitle = render(Config.titleTpl(this), title, glyph, name, title, text, sub, distText)
+        val outBody = render(Config.textTpl(this), text, glyph, name, title, text, sub, distText)
+
+        // Chỉ dẫn mới, mốc, bước, và chế độ tức thì: gửi ngay. Chỉ chế độ gộp mới chờ giãn cách.
+        val urgent = newManeuver || mode != Config.MODE_COALESCE
+        val alert = newManeuver || mode == Config.MODE_MILESTONE || mode == Config.MODE_STEP ||
+            Config.alertEveryUpdate(this)
+        val info = "[$reason] trễ hệ thống ${lag}ms"
+        dispatch(Payload(outTitle, outBody, n.smallIcon, alert, info, t0), urgent)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (isTarget(sbn.packageName)) {
-            lastAlias = ""
-            lastStreet = ""
-            lastBucket = -1
-            RelayNotifier.clear(this)
+        if (isTarget(sbn.packageName)) handler.postDelayed(endRunnable, END_DELAY_MS)
+    }
+
+    private fun endNavigation() {
+        handler.removeCallbacks(flushRunnable)
+        pending = null
+        lastIconId = ""
+        lastStreet = ""
+        lastFingerprint = ""
+        lastBucket = -1
+        lastSentMeters = Int.MAX_VALUE
+        RelayNotifier.clear(this)
+        EventLog.add("KẾT THÚC dẫn đường, đã xóa thông báo")
+    }
+
+    /** Chế độ gộp: giữ bản mới nhất, gửi khi đủ giãn cách. Các chế độ khác: gửi ngay. */
+    private fun dispatch(p: Payload, urgent: Boolean) {
+        pending?.let { if (it.alert) p.alert = true }
+        pending = p
+        handler.removeCallbacks(flushRunnable)
+        val wait = lastSendAt + Config.minIntervalMs(this) - SystemClock.elapsedRealtime()
+        if (urgent || wait <= 0) {
+            doSend(p)
+        } else {
+            handler.postDelayed(flushRunnable, wait)
         }
     }
 
+    private fun doSend(p: Payload) {
+        handler.removeCallbacks(flushRunnable)
+        pending = null
+        lastSendAt = SystemClock.elapsedRealtime()
+        RelayNotifier.post(this, p.title, p.body, p.icon, p.alert)
+        EventLog.add("GỬI   ${p.info}, xử lý ${SystemClock.elapsedRealtime() - p.t0}ms → ${p.title}")
+    }
+
+    private fun render(
+        tpl: String, fallback: String, glyph: String, name: String,
+        title: String, text: String, sub: String, dist: String
+    ): String {
+        val s = tpl.replace("{glyph}", glyph).replace("{name}", name).replace("{title}", title)
+            .replace("{text}", text).replace("{sub}", sub).replace("{dist}", dist).trim()
+        return s.ifEmpty { fallback }
+    }
+
+    /** Tìm icon trong kho, chưa có thì học (nếu đang bật học). Trả về null nếu không nhận diện được. */
+    private fun resolveIcon(icon: Icon?, title: String, guessName: String, guessGlyph: String): IconEntry? {
+        if (icon == null) return null
+        val key = icon.toString()
+        val isRes = key.contains("RESOURCE")
+        if (isRes) {
+            val cachedId = iconIdCache[key]
+            if (cachedId != null) {
+                val e = IconStore.get(this, cachedId)
+                if (e != null) return e
+            }
+        }
+        val r = IconRender.analyze(this, icon) ?: return null
+        if (isRes) iconIdCache[key] = r.sig
+        val existing = IconStore.get(this, r.sig)
+        if (existing != null) return existing
+        if (!Config.learn(this)) return null
+        EventLog.add("HỌC   icon mới ${r.sig}: '$guessName' $guessGlyph")
+        return IconStore.learn(this, r.sig, r.thumb, title, guessName, guessGlyph)
+    }
+
+    /** Kết quả được nhớ lại theo package để không phải dò tên app mỗi lần có thông báo. */
     private fun isTarget(pkg: String): Boolean {
         if (pkg == packageName) return false
+        return targetCache.getOrPut(pkg) { computeIsTarget(pkg) }
+    }
+
+    private fun computeIsTarget(pkg: String): Boolean {
         if (TARGET_PACKAGE.isNotEmpty()) return pkg == TARGET_PACKAGE
         return try {
             val pm = packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0))
-                .toString().contains(TARGET_LABEL, ignoreCase = true)
+            val label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            Log.d("NavRelay", "pkg=$pkg label=$label")
+            label.contains(TARGET_LABEL, ignoreCase = true)
         } catch (e: Exception) {
             false
-        }
-    }
-
-    private fun parseMeters(s: String): Int? {
-        val m = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m)\b""", RegexOption.IGNORE_CASE).find(s) ?: return null
-        val v = m.groupValues[1].replace(',', '.').toDouble()
-        return if (m.groupValues[2].equals("km", ignoreCase = true)) (v * 1000).toInt() else v.toInt()
-    }
-
-    /** Trả về (ký tự mũi tên cho tiêu đề, tên alias/icon app). Thứ tự kiểm tra rất quan trọng. */
-    private fun maneuverFor(title: String): Pair<String, String> {
-        val s = title.lowercase()
-        return when {
-            "định tuyến" in s || "reroute" in s || "recalculat" in s -> "↻" to "Reroute"
-            "vòng xuyến" in s || "roundabout" in s -> "↻" to "Roundabout"
-            "quay đầu" in s || "u-turn" in s -> "↩" to "UTurn"
-            "nhánh phải" in s || "keep right" in s || "fork right" in s -> "↗" to "ForkRight"
-            "nhánh trái" in s || "keep left" in s || "fork left" in s -> "↖" to "ForkLeft"
-            "chếch phải" in s || "nhẹ phải" in s || "slight right" in s -> "↗" to "SlightRight"
-            "chếch trái" in s || "nhẹ trái" in s || "slight left" in s -> "↖" to "SlightLeft"
-            "phải" in s || "right" in s -> "→" to "Right"
-            "trái" in s || "left" in s -> "←" to "Left"
-            else -> "↑" to "Straight"
         }
     }
 }
