@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
@@ -12,6 +14,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
+
+    private var testIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,10 +26,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 48, 48, 48)
         }
 
-        root.addView(TextView(this).apply {
-            text = "Nav Relay: đọc thông báo AI Maps và đăng lại để Honor Health đẩy sang band"
+        val status = TextView(this).apply {
+            text = "Nav Relay: đọc thông báo AI Maps, đổi icon app và đăng lại để Honor Health đẩy sang band"
             textSize = 16f
-        })
+        }
+        root.addView(status)
 
         fun button(label: String, onClick: () -> Unit) = root.addView(Button(this).apply {
             text = label
@@ -42,6 +47,15 @@ class MainActivity : AppCompatActivity() {
         }
         button("3. Gửi thử sang band") {
             RelayNotifier.post(this, "→ 429 m · Rẽ phải", "Đường Lạc Long Quân")
+        }
+        button("4. Thử đổi icon + gửi (bấm nhiều lần)") {
+            val name = IconSwitcher.ALIASES[testIndex % IconSwitcher.ALIASES.size]
+            testIndex++
+            IconSwitcher.switchTo(this, name)
+            status.text = "Đã đổi icon sang: $name"
+            Handler(Looper.getMainLooper()).postDelayed({
+                RelayNotifier.post(this, "Thử icon: $name", "Kiểm tra icon trên band")
+            }, 600)
         }
 
         setContentView(root)
