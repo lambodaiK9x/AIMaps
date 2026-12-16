@@ -4,22 +4,24 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.drawable.Icon
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
 
 /** Đăng thông báo "sạch" (không ongoing) để Honor Health chuyển sang band. */
 object RelayNotifier {
     const val CHANNEL_ID = "nav_relay"
     const val RELAY_ID = 1001
 
-    fun post(ctx: Context, title: String, text: String) {
+    fun post(ctx: Context, title: String, text: String, icon: Icon? = null) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Chỉ đường", NotificationManager.IMPORTANCE_HIGH)
         )
-        val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
+        val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentTitle(title)
             .setContentText(text)
@@ -27,8 +29,16 @@ object RelayNotifier {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setOnlyAlertOnce(false)
             .setAutoCancel(true)
-            .build()
-        nm.notify(RELAY_ID, n)
+
+        // Chép luôn small icon (mũi tên) của AI Maps sang thông báo của mình
+        if (icon != null) {
+            try {
+                b.setSmallIcon(IconCompat.createFromIcon(ctx, icon)!!)
+            } catch (e: Exception) {
+                Log.w("NavRelay", "Không dùng được small icon của AI Maps: $e")
+            }
+        }
+        nm.notify(RELAY_ID, b.build())
     }
 
     fun clear(ctx: Context) {
@@ -70,7 +80,7 @@ class NavRelayService : NotificationListenerService() {
         lastManeuver = maneuver
         lastBucket = bucket
 
-        RelayNotifier.post(this, "$arrow $title", text)
+        RelayNotifier.post(this, "$arrow $title", text, sbn.notification.smallIcon)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
