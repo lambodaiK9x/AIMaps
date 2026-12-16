@@ -130,8 +130,8 @@ class NavRelayService : NotificationListenerService() {
         lastBucket = bucket
         lastSentMeters = meters ?: Int.MAX_VALUE
 
-        val outTitle = render(Config.titleTpl(this), title, glyph, name, title, text, sub, distText)
-        val outBody = render(Config.textTpl(this), text, glyph, name, title, text, sub, distText)
+        val outTitle = Templates.render(Config.titleTpl(this), title, glyph, name, title, text, sub, distText)
+        val outBody = Templates.render(Config.textTpl(this), text, glyph, name, title, text, sub, distText)
 
         // Chỉ dẫn mới, mốc, bước, và chế độ tức thì: gửi ngay. Chỉ chế độ gộp mới chờ giãn cách.
         val urgent = newManeuver || mode != Config.MODE_COALESCE
@@ -176,15 +176,6 @@ class NavRelayService : NotificationListenerService() {
         lastSendAt = SystemClock.elapsedRealtime()
         RelayNotifier.post(this, p.title, p.body, p.icon, p.alert)
         EventLog.add("GỬI   ${p.info}, xử lý ${SystemClock.elapsedRealtime() - p.t0}ms → ${p.title}")
-    }
-
-    private fun render(
-        tpl: String, fallback: String, glyph: String, name: String,
-        title: String, text: String, sub: String, dist: String
-    ): String {
-        val s = tpl.replace("{glyph}", glyph).replace("{name}", name).replace("{title}", title)
-            .replace("{text}", text).replace("{sub}", sub).replace("{dist}", dist).trim()
-        return s.ifEmpty { fallback }
     }
 
     /** Tìm icon trong kho, chưa có thì học (nếu đang bật học). Trả về null nếu không nhận diện được. */

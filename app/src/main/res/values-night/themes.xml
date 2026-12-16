@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NavRelay" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#C5BAFF</item>
+        <item name="colorOnPrimary">#2A0090</item>
+        <item name="colorPrimaryContainer">#3B14D0</item>
+        <item name="colorOnPrimaryContainer">#E4DDFF</item>
+    </style>
+</resources>

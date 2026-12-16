@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.navrelay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "6.0"
+        versionCode = 7
+        versionName = "7.0"
     }
 
     // Khóa debug cố định (nằm trong repo) để các lần cập nhật sau cài đè được lên bản cũ
@@ -37,4 +37,5 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
 }

@@ -2,22 +2,21 @@ package com.example.navrelay
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 
 class IconsActivity : AppCompatActivity() {
 
@@ -30,29 +29,16 @@ class IconsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Icon đã học"
+        setContentView(R.layout.activity_icons)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 32, 32, 32)
-        }
-        root.addView(TextView(this).apply {
-            text = "Mỗi lần AI Maps hiện một icon chỉ dẫn mới, app tự lưu lại ở đây. " +
-                "Chạm vào một icon để đổi tên, sửa ký hiệu hiển thị trên band hoặc tắt không gửi."
-            textSize = 14f
-        })
+        findViewById<MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener { finish() }
+        list = findViewById(R.id.list)
 
-        fun btn(t: String, onClick: () -> Unit) {
-            root.addView(Button(this).apply {
-                text = t
-                setOnClickListener { onClick() }
-            })
-        }
-        btn("Sao lưu (chép vào clipboard)") { backup() }
-        btn("Khôi phục (dán từ clipboard)") { restore() }
-        btn("Xóa tất cả icon đã học") {
-            AlertDialog.Builder(this)
-                .setTitle("Xóa tất cả?")
+        findViewById<MaterialButton>(R.id.btnBackup).setOnClickListener { backup() }
+        findViewById<MaterialButton>(R.id.btnRestore).setOnClickListener { restore() }
+        findViewById<MaterialButton>(R.id.btnClear).setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Xóa tất cả icon đã học?")
                 .setMessage("App sẽ học lại từ đầu khi AI Maps hiện icon.")
                 .setPositiveButton("Xóa") { _, _ ->
                     IconStore.clear(this)
@@ -61,10 +47,6 @@ class IconsActivity : AppCompatActivity() {
                 .setNegativeButton("Hủy", null)
                 .show()
         }
-
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(list)
-        setContentView(ScrollView(this).apply { addView(root) })
     }
 
     override fun onResume() {
@@ -77,96 +59,66 @@ class IconsActivity : AppCompatActivity() {
         val all = IconStore.all(this)
         if (all.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "\nChưa có icon nào. Hãy bật dẫn đường trong AI Maps."
-                textSize = 14f
+                text = "Chưa có icon nào. Hãy bật dẫn đường trong AI Maps, icon sẽ tự xuất hiện ở đây."
+                setPadding(0, 24, 0, 0)
             })
         }
         for (e in all) list.addView(row(e))
     }
 
     private fun row(e: IconEntry): View {
-        val d = resources.displayMetrics.density
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, (8 * d).toInt(), 0, (8 * d).toInt())
+        val v = layoutInflater.inflate(R.layout.item_icon, list, false)
+        val bmp = IconStore.bitmap(this, e.id)
+        if (bmp != null) v.findViewById<ImageView>(R.id.ivIcon).setImageBitmap(bmp)
+        v.findViewById<TextView>(R.id.tvName).text = "${e.glyph}  ${e.name}"
+        v.findViewById<TextView>(R.id.tvSample).text = "Gặp lần đầu: ${e.sample}"
+        val sw = v.findViewById<MaterialSwitch>(R.id.swOn)
+        sw.isChecked = e.enabled
+        sw.setOnCheckedChangeListener { _, c ->
+            e.enabled = c
+            IconStore.update(this)
         }
-        val iv = ImageView(this).apply {
-            val bmp = IconStore.bitmap(this@IconsActivity, e.id)
-            if (bmp != null) setImageBitmap(bmp)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#4F1FFF"))
-            }
-            val pad = (10 * d).toInt()
-            setPadding(pad, pad, pad, pad)
-            layoutParams = LinearLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt())
-        }
-        val tv = TextView(this).apply {
-            text = "${e.glyph}  ${e.name}" + (if (e.enabled) "" else "  (tắt)") + "\n" + e.sample
-            textSize = 15f
-            setPadding((12 * d).toInt(), 0, 0, 0)
-        }
-        row.addView(iv)
-        row.addView(tv)
-        row.setOnClickListener { edit(e) }
-        return row
+        v.setOnClickListener { edit(e) }
+        return v
     }
 
     private fun edit(e: IconEntry) {
-        val d = resources.displayMetrics.density
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0)
-        }
-        val etName = EditText(this).apply {
-            setText(e.name)
-            hint = "Tên"
-        }
-        val etGlyph = EditText(this).apply {
-            setText(e.glyph)
-            hint = "Ký hiệu hiện trên band"
-        }
-        box.addView(TextView(this).apply { text = "Tên" })
-        box.addView(etName)
-        box.addView(TextView(this).apply { text = "Ký hiệu (chữ, không phải ảnh) hiện trong tiêu đề trên band" })
-        box.addView(etGlyph)
+        val v = layoutInflater.inflate(R.layout.dialog_edit_icon, null)
+        val etName = v.findViewById<EditText>(R.id.etName)
+        val etGlyph = v.findViewById<EditText>(R.id.etGlyph)
+        val cg = v.findViewById<ChipGroup>(R.id.cgGlyphs)
+        val tvPrev = v.findViewById<TextView>(R.id.tvDlgPreview)
+        val sw = v.findViewById<MaterialSwitch>(R.id.swIconOn)
 
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        etName.setText(e.name)
+        etGlyph.setText(e.glyph)
+        sw.isChecked = e.enabled
+
+        fun preview() {
+            tvPrev.text = "Trên band: ${etGlyph.text} 100 m · ${etName.text}"
+        }
+        preview()
+        etName.doAfterTextChanged { preview() }
+        etGlyph.doAfterTextChanged { preview() }
+
         for (g in glyphs) {
-            bar.addView(Button(this).apply {
+            cg.addView(Chip(this).apply {
                 text = g
-                minWidth = 0
-                minimumWidth = 0
+                textSize = 18f
                 setOnClickListener { etGlyph.setText(g) }
             })
         }
-        box.addView(HorizontalScrollView(this).apply { addView(bar) })
-
-        val cb = CheckBox(this).apply {
-            text = "Gửi icon này sang band"
-            isChecked = e.enabled
+        v.findViewById<MaterialButton>(R.id.btnDlgTest).setOnClickListener {
+            RelayNotifier.post(this, "${etGlyph.text} 100 m · ${etName.text}", "Thử ký hiệu")
         }
-        box.addView(cb)
 
-        box.addView(Button(this).apply {
-            text = "Gửi thử sang band"
-            setOnClickListener {
-                RelayNotifier.post(
-                    this@IconsActivity,
-                    "${etGlyph.text} 100 m · ${etName.text}",
-                    "Thử ký hiệu"
-                )
-            }
-        })
-
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Sửa icon")
-            .setView(ScrollView(this).apply { addView(box) })
+            .setView(v)
             .setPositiveButton("Lưu") { _, _ ->
                 e.name = etName.text.toString().trim().ifEmpty { e.name }
                 e.glyph = etGlyph.text.toString().trim().ifEmpty { e.glyph }
-                e.enabled = cb.isChecked
+                e.enabled = sw.isChecked
                 IconStore.update(this)
                 refresh()
             }
