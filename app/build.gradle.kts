@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.navrelay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "7.0"
+        versionCode = 8
+        versionName = "8.0"
     }
 
     // Khóa debug cố định (nằm trong repo) để các lần cập nhật sau cài đè được lên bản cũ

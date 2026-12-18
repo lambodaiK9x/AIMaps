@@ -14,6 +14,7 @@ object RelayNotifier {
     const val RELAY_ID = 1001
 
     private var channelReady = false
+    private var currentId = RELAY_ID
 
     /** alert = true: rung/báo như thông báo mới; false: cập nhật êm (không báo lại). */
     fun post(ctx: Context, title: String, text: String, icon: Icon? = null, alert: Boolean = true) {
@@ -41,10 +42,19 @@ object RelayNotifier {
                 Log.w("NavRelay", "Không dùng được small icon của AI Maps: $e")
             }
         }
-        nm.notify(RELAY_ID, b.build())
+        // Thông báo cần rung: đăng dưới ID mới (band coi là tin mới), rồi mới gỡ bản cũ
+        val oldId = currentId
+        if (alert && Config.asNew(ctx)) {
+            currentId = if (currentId >= RELAY_ID + 999) RELAY_ID else currentId + 1
+        }
+        nm.notify(currentId, b.build())
+        if (oldId != currentId) nm.cancel(oldId)
     }
 
     fun clear(ctx: Context) {
-        ctx.getSystemService(NotificationManager::class.java).cancel(RELAY_ID)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.cancel(currentId)
+        // Dọn cả bản còn sót nếu app từng bị khởi động lại
+        nm.activeNotifications.filter { it.id in RELAY_ID..RELAY_ID + 999 }.forEach { nm.cancel(it.id) }
     }
 }

@@ -20,6 +20,11 @@ object Config {
     fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean("enabled", true)
     fun learn(ctx: Context): Boolean = prefs(ctx).getBoolean("learn", true)
 
+    fun keepAlive(ctx: Context): Boolean = prefs(ctx).getBoolean("keep_alive", true)
+    fun asNew(ctx: Context): Boolean = prefs(ctx).getBoolean("as_new", true)
+    fun setKeepAlive(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("keep_alive", v).apply()
+    fun setAsNew(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("as_new", v).apply()
+
     fun milestonesText(ctx: Context): String =
         prefs(ctx).getString("milestones", DEFAULT_MILESTONES) ?: DEFAULT_MILESTONES
 

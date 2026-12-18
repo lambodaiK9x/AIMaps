@@ -87,6 +87,32 @@
                         android:layout_height="wrap_content"
                         android:text="Cấp quyền đăng thông báo" />
 
+                    <TextView
+                        android:id="@+id/tvBattery"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnBattery"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Bỏ tối ưu pin" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swKeepAlive"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Giữ app luôn chạy nền" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swAsNew"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Mỗi lần rung là một thông báo mới" />
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnTest"
                         style="@style/Widget.Material3.Button.OutlinedButton"

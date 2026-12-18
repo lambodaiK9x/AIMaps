@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
+import android.os.PowerManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -70,6 +72,21 @@ class MainActivity : AppCompatActivity() {
         val tvLegend = findViewById<TextView>(R.id.tvLegend)
         val cgTokens = findViewById<ChipGroup>(R.id.cgTokens)
         val cgPresets = findViewById<ChipGroup>(R.id.cgPresets)
+
+        val swKeepAlive = findViewById<MaterialSwitch>(R.id.swKeepAlive)
+        val swAsNew = findViewById<MaterialSwitch>(R.id.swAsNew)
+        swKeepAlive.isChecked = Config.keepAlive(this)
+        swAsNew.isChecked = Config.asNew(this)
+        swKeepAlive.setOnCheckedChangeListener { _, c ->
+            Config.setKeepAlive(this, c)
+            NavRelayService.instance?.updateKeepAlive()
+        }
+        swAsNew.setOnCheckedChangeListener { _, c -> Config.setAsNew(this, c) }
+        findViewById<MaterialButton>(R.id.btnBattery).setOnClickListener {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+            )
+        }
 
         // ---------- Giá trị ban đầu ----------
         swEnabled.isChecked = Config.enabled(this)
@@ -182,7 +199,10 @@ class MainActivity : AppCompatActivity() {
         }
         swAlert.setOnCheckedChangeListener { _, _ -> save() }
         for (et in listOf(etMile, etStep, etInterval, etTitle, etText)) et.doAfterTextChanged { save() }
-        swEnabled.setOnCheckedChangeListener { _, c -> Config.setEnabled(this, c) }
+        swEnabled.setOnCheckedChangeListener { _, c ->
+            Config.setEnabled(this, c)
+            NavRelayService.instance?.updateKeepAlive()
+        }
         swLearn.setOnCheckedChangeListener { _, c -> Config.setLearn(this, c) }
 
         // ---------- Nút ----------
@@ -227,6 +247,15 @@ class MainActivity : AppCompatActivity() {
         tvPost.text = if (postOk) "✓ Đã cấp quyền đăng thông báo" else "✗ Chưa cấp quyền đăng thông báo"
         tvPost.setTextColor(if (postOk) GREEN else RED)
         btnPost.visibility = if (postOk) View.GONE else View.VISIBLE
+
+        val unrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        findViewById<TextView>(R.id.tvBattery).apply {
+            text = if (unrestricted) "✓ Đã bỏ tối ưu pin" else "✗ Máy đang tối ưu pin app này (dễ bị trễ)"
+            setTextColor(if (unrestricted) GREEN else RED)
+        }
+        findViewById<View>(R.id.btnBattery).visibility = if (unrestricted) View.GONE else View.VISIBLE
+        // App đang ở tiền cảnh nên bật dịch vụ nền lúc này được phép
+        NavRelayService.instance?.updateKeepAlive()
 
         btnIcons.text = "Icon đã học (${IconStore.all(this).size})"
     }

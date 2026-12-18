@@ -1,6 +1,12 @@
 package com.example.navrelay
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.ServiceInfo
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import android.content.ComponentName
 import android.graphics.drawable.Icon
 import android.os.Handler
@@ -27,6 +33,11 @@ class NavRelayService : NotificationListenerService() {
 
         // AI Maps đôi khi gỡ rồi đăng lại thông báo: chờ chừng này ms mới coi là dẫn đường đã kết thúc
         private const val END_DELAY_MS = 3000L
+        private const val KEEP_CHANNEL = "keep_alive"
+        private const val KEEP_ID = 3001
+
+        /** Để màn hình cài đặt bật/tắt giữ chạy nền ngay lập tức. */
+        var instance: NavRelayService? = null
 
         private val DIST_RE = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m)\b""", RegexOption.IGNORE_CASE)
     }
@@ -49,7 +60,35 @@ class NavRelayService : NotificationListenerService() {
     private val flushRunnable = Runnable { pending?.let { doSend(it) } }
     private val endRunnable = Runnable { endNavigation() }
 
+    /** Dịch vụ tiền cảnh giúp máy ít đóng băng app khi tắt màn hình. */
+    fun updateKeepAlive() {
+        try {
+            if (!Config.keepAlive(this) || !Config.enabled(this)) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                return
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(KEEP_CHANNEL, "Chạy nền", NotificationManager.IMPORTANCE_MIN)
+            )
+            val n = NotificationCompat.Builder(this, KEEP_CHANNEL)
+                .setSmallIcon(R.drawable.ic_nav_straight)
+                .setContentTitle("Nav Relay đang chờ chỉ đường")
+                .setOngoing(true)
+                .build()
+            ServiceCompat.startForeground(this, KEEP_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } catch (e: Exception) {
+            EventLog.add("NỀN   không bật được giữ chạy nền: ${e.javaClass.simpleName}")
+        }
+    }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
+
     override fun onListenerConnected() {
+        instance = this
+        updateKeepAlive()
         // Vừa kết nối lại (sau khi bị hệ thống tắt/bật): xử lý ngay thông báo AI Maps đang có
         try {
             activeNotifications?.forEach { onNotificationPosted(it) }
@@ -59,6 +98,7 @@ class NavRelayService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        instance = null
         try {
             requestRebind(ComponentName(this, NavRelayService::class.java))
         } catch (e: Exception) {
@@ -137,7 +177,8 @@ class NavRelayService : NotificationListenerService() {
         val urgent = newManeuver || mode != Config.MODE_COALESCE
         val alert = newManeuver || mode == Config.MODE_MILESTONE || mode == Config.MODE_STEP ||
             Config.alertEveryUpdate(this)
-        val info = "[$reason] trễ hệ thống ${lag}ms"
+        val screen = if (getSystemService(PowerManager::class.java).isInteractive) "bật" else "tắt"
+        val info = "[$reason] màn hình $screen, trễ hệ thống ${lag}ms"
         dispatch(Payload(outTitle, outBody, n.smallIcon, alert, info, t0), urgent)
     }
 
